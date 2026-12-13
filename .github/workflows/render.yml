@@ -1,0 +1,91 @@
+
+name: Render Tawbah Islamic Video
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+
+    steps:
+      - name: Checkout Project
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Extract Project ZIP
+        run: |
+          set -e
+
+          test -f tawbah-video_checkpoint1.zip
+
+          unzip -o tawbah-video_checkpoint1.zip -d .
+
+          test -f tawbah-video/package.json
+          test -f tawbah-video/remotion.config.ts
+          test -f tawbah-video/src/index.ts
+          test -f tawbah-video/src/Root.tsx
+          test -f tawbah-video/src/Video.tsx
+
+          test -s tawbah-video/public/voiceover.mp3
+          test -s tawbah-video/public/music/ambient_islamic.mp3
+          test -s tawbah-video/public/fonts/HindSiliguri-Bold.ttf
+
+          test -s tawbah-video/src/data/scenes.ts
+          test -s tawbah-video/src/data/captions.ts
+          test -s tawbah-video/src/data/ayah.ts
+          test -s tawbah-video/inputs/voiceover_alignment.json
+
+          echo "All project files verified"
+
+      - name: Install Dependencies
+        working-directory: tawbah-video
+        run: npm install --no-audit --no-fund
+
+      - name: TypeScript Check
+        working-directory: tawbah-video
+        run: npm run typecheck
+
+      - name: Install Remotion Browser
+        working-directory: tawbah-video
+        run: npx remotion browser ensure
+
+      - name: Verify Composition
+        working-directory: tawbah-video
+        run: npx remotion compositions src/index.ts
+
+      - name: Create Output Folder
+        working-directory: tawbah-video
+        run: mkdir -p out
+
+      - name: Render Full HD Video
+        working-directory: tawbah-video
+        run: |
+          npm run render -- --codec=h264 --crf=18 --concurrency=2
+
+      - name: Verify Final MP4
+        working-directory: tawbah-video
+        run: |
+          set -e
+
+          test -s out/video.mp4
+
+          echo "VIDEO RENDER SUCCESSFUL"
+          ls -lh out/video.mp4
+
+      - name: Upload Final Video
+        uses: actions/upload-artifact@v4
+        with:
+          name: Tawbah-Islamic-Full-HD
+          path: tawbah-video/out/video.mp4
+          if-no-files-found: error
+          retention-days: 7
+          
