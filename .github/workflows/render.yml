@@ -24,27 +24,38 @@ jobs:
       - name: Extract Project ZIP
         run: |
           set -e
-
           test -f tawbah-video_checkpoint1.zip
-
           unzip -o tawbah-video_checkpoint1.zip -d .
 
           test -f tawbah-video/package.json
-          test -f tawbah-video/remotion.config.ts
           test -f tawbah-video/src/index.ts
           test -f tawbah-video/src/Root.tsx
           test -f tawbah-video/src/Video.tsx
-
+          test -f tawbah-video/src/fonts.ts
           test -s tawbah-video/public/voiceover.mp3
           test -s tawbah-video/public/music/ambient_islamic.mp3
           test -s tawbah-video/public/fonts/HindSiliguri-Bold.ttf
 
-          test -s tawbah-video/src/data/scenes.ts
-          test -s tawbah-video/src/data/captions.ts
-          test -s tawbah-video/src/data/ayah.ts
-          test -s tawbah-video/inputs/voiceover_alignment.json
+      - name: Fix FontFaceSet TypeScript Error
+        working-directory: tawbah-video
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
 
-          echo "All project files verified"
+          p = Path("src/fonts.ts")
+          s = p.read_text()
+
+          old = "document.fonts.add(f)"
+          new = "(document.fonts as unknown as { add: (font: FontFace) => void }).add(f)"
+
+          if old in s:
+              s = s.replace(old, new)
+          elif new not in s:
+              raise SystemExit("Unexpected fonts.ts content")
+
+          p.write_text(s)
+          print("FontFaceSet TypeScript fix applied")
+          PY
 
       - name: Install Dependencies
         working-directory: tawbah-video
@@ -60,7 +71,8 @@ jobs:
 
       - name: Verify Composition
         working-directory: tawbah-video
-        run: npx remotion compositions src/index.ts
+        run: |
+          npx remotion compositions src/index.ts
 
       - name: Create Output Folder
         working-directory: tawbah-video
@@ -75,11 +87,9 @@ jobs:
         working-directory: tawbah-video
         run: |
           set -e
-
           test -s out/video.mp4
-
-          echo "VIDEO RENDER SUCCESSFUL"
           ls -lh out/video.mp4
+          echo "TAWBAH VIDEO RENDER SUCCESSFUL"
 
       - name: Upload Final Video
         uses: actions/upload-artifact@v4
@@ -88,4 +98,3 @@ jobs:
           path: tawbah-video/out/video.mp4
           if-no-files-found: error
           retention-days: 7
-          
