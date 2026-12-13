@@ -1,5 +1,5 @@
 
-name: Render Tawbah Islamic Video
+name: Render Tawbah Checkpoint 2
 
 on:
   workflow_dispatch:
@@ -10,7 +10,7 @@ permissions:
 jobs:
   render:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 120
 
     steps:
       - name: Checkout Project
@@ -20,23 +20,42 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 22
+          cache: npm
+          cache-dependency-path: tawbah-video_checkpoint2_25pct.zip
 
-      - name: Extract Project ZIP
+      - name: Extract and Verify Project
         run: |
           set -e
-          test -f tawbah-video_checkpoint1.zip
-          unzip -o tawbah-video_checkpoint1.zip -d .
+          test -s tawbah-video_checkpoint2_25pct.zip
+          unzip -o tawbah-video_checkpoint2_25pct.zip -d .
 
-          test -f tawbah-video/package.json
-          test -f tawbah-video/src/index.ts
-          test -f tawbah-video/src/Root.tsx
-          test -f tawbah-video/src/Video.tsx
-          test -f tawbah-video/src/fonts.ts
-          test -s tawbah-video/public/voiceover.mp3
-          test -s tawbah-video/public/music/ambient_islamic.mp3
-          test -s tawbah-video/public/fonts/HindSiliguri-Bold.ttf
+          cd tawbah-video
 
-      - name: Fix FontFaceSet TypeScript Error
+          test -s package.json
+          test -s remotion.config.ts
+          test -s tsconfig.json
+          test -s src/index.ts
+          test -s src/Root.tsx
+          test -s src/Video.tsx
+          test -s src/fonts.ts
+          test -s src/data/scenes.ts
+          test -s src/data/captions.ts
+          test -s src/data/ayah.ts
+          test -s src/data/sfx.ts
+          test -s src/audioPlan.ts
+          test -s inputs/voiceover_alignment.json
+
+          test -s public/voiceover.mp3
+          test -s public/music/ambient_islamic.mp3
+          test -s public/fonts/HindSiliguri-Bold.ttf
+
+          for f in whoosh door_close chime rise_light wind pop footstep heartbeat; do
+            test -s "public/sfx/$f.mp3"
+          done
+
+          echo "All project assets verified"
+
+      - name: Fix Font TypeScript Error
         working-directory: tawbah-video
         run: |
           python3 - <<'PY'
@@ -54,14 +73,14 @@ jobs:
               raise SystemExit("Unexpected fonts.ts content")
 
           p.write_text(s)
-          print("FontFaceSet TypeScript fix applied")
+          print("Font TypeScript correction complete")
           PY
 
       - name: Install Dependencies
         working-directory: tawbah-video
         run: npm install --no-audit --no-fund
 
-      - name: TypeScript Check
+      - name: Verify TypeScript
         working-directory: tawbah-video
         run: npm run typecheck
 
@@ -81,20 +100,20 @@ jobs:
       - name: Render Full HD Video
         working-directory: tawbah-video
         run: |
-          npm run render -- --codec=h264 --crf=18 --concurrency=2
+          npx remotion render src/index.ts Tawbah out/video.mp4 --codec=h264 --crf=18 --concurrency=2
 
-      - name: Verify Final MP4
+      - name: Verify Video Output
         working-directory: tawbah-video
         run: |
           set -e
           test -s out/video.mp4
           ls -lh out/video.mp4
-          echo "TAWBAH VIDEO RENDER SUCCESSFUL"
+          echo "RENDER COMPLETED SUCCESSFULLY"
 
       - name: Upload Final Video
         uses: actions/upload-artifact@v4
         with:
-          name: Tawbah-Islamic-Full-HD
+          name: Tawbah-Checkpoint2-Full-HD
           path: tawbah-video/out/video.mp4
           if-no-files-found: error
           retention-days: 7
