@@ -20,40 +20,53 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
-          cache-dependency-path: tawbah-video_checkpoint2_25pct.zip
 
-      - name: Extract and Verify Project
+      - name: Extract Project ZIP
         run: |
           set -e
           test -s tawbah-video_checkpoint2_25pct.zip
           unzip -o tawbah-video_checkpoint2_25pct.zip -d .
 
-          cd tawbah-video
+          test -d tawbah-video
+          echo "ZIP extraction successful"
 
-          test -s package.json
-          test -s remotion.config.ts
-          test -s tsconfig.json
-          test -s src/index.ts
-          test -s src/Root.tsx
-          test -s src/Video.tsx
-          test -s src/fonts.ts
-          test -s src/data/scenes.ts
-          test -s src/data/captions.ts
-          test -s src/data/ayah.ts
-          test -s src/data/sfx.ts
-          test -s src/audioPlan.ts
-          test -s inputs/voiceover_alignment.json
+      - name: Verify Project Files
+        working-directory: tawbah-video
+        run: |
+          set -e
 
-          test -s public/voiceover.mp3
-          test -s public/music/ambient_islamic.mp3
-          test -s public/fonts/HindSiliguri-Bold.ttf
-
-          for f in whoosh door_close chime rise_light wind pop footstep heartbeat; do
-            test -s "public/sfx/$f.mp3"
+          for f in \
+            package.json \
+            remotion.config.ts \
+            tsconfig.json \
+            src/index.ts \
+            src/Root.tsx \
+            src/Video.tsx \
+            src/fonts.ts \
+            src/data/scenes.ts \
+            src/data/captions.ts \
+            src/data/ayah.ts \
+            src/data/sfx.ts \
+            src/audioPlan.ts \
+            inputs/voiceover_alignment.json \
+            public/voiceover.mp3 \
+            public/music/ambient_islamic.mp3 \
+            public/fonts/HindSiliguri-Bold.ttf
+          do
+            test -s "$f" || {
+              echo "Missing file: $f"
+              exit 1
+            }
           done
 
-          echo "All project assets verified"
+          for f in heartbeat pop whoosh chime wind door_close footstep rise_light; do
+            test -s "public/sfx/$f.mp3" || {
+              echo "Missing SFX: $f.mp3"
+              exit 1
+            }
+          done
+
+          echo "All project files verified"
 
       - name: Fix Font TypeScript Error
         working-directory: tawbah-video
@@ -69,18 +82,20 @@ jobs:
 
           if old in s:
               s = s.replace(old, new)
-          elif new not in s:
-              raise SystemExit("Unexpected fonts.ts content")
-
-          p.write_text(s)
-          print("Font TypeScript correction complete")
+              p.write_text(s)
+              print("Font TypeScript error fixed")
+          elif new in s:
+              print("Font TypeScript fix already exists")
+          else:
+              raise SystemExit("Cannot identify expected font code")
           PY
 
       - name: Install Dependencies
         working-directory: tawbah-video
-        run: npm install --no-audit --no-fund
+        run: |
+          npm install --no-audit --no-fund
 
-      - name: Verify TypeScript
+      - name: TypeScript Check
         working-directory: tawbah-video
         run: npm run typecheck
 
@@ -102,13 +117,15 @@ jobs:
         run: |
           npx remotion render src/index.ts Tawbah out/video.mp4 --codec=h264 --crf=18 --concurrency=2
 
-      - name: Verify Video Output
+      - name: Verify Final MP4
         working-directory: tawbah-video
         run: |
           set -e
+
           test -s out/video.mp4
+
+          echo "VIDEO FILE VERIFIED"
           ls -lh out/video.mp4
-          echo "RENDER COMPLETED SUCCESSFULLY"
 
       - name: Upload Final Video
         uses: actions/upload-artifact@v4
