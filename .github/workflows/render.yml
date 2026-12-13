@@ -21,52 +21,123 @@ jobs:
         with:
           node-version: 22
 
-      - name: Extract Project ZIP
+      - name: Locate and Extract Project ZIP
+        shell: bash
         run: |
-          set -e
-          test -s tawbah-video_checkpoint2_25pct.zip
-          unzip -o tawbah-video_checkpoint2_25pct.zip -d .
+          set -Eeuo pipefail
 
-          test -d tawbah-video
-          echo "ZIP extraction successful"
+          echo "Checking repository files..."
+          pwd
+          ls -lah
 
-      - name: Verify Project Files
+          PROJECT="$GITHUB_WORKSPACE/tawbah-video"
+
+          # Already extracted project is also supported.
+          if [ -s "$PROJECT/package.json" ]; then
+            echo "Existing tawbah-video folder found."
+          else
+            echo "Searching for Tawbah ZIP..."
+
+            mapfile -t ZIPS < <(
+              find "$GITHUB_WORKSPACE" \
+                -type f -iname '*.zip' \
+                -not -path '*/.git/*'
+            )
+
+            VALID=()
+
+            for FILE in "${ZIPS[@]}"; do
+              if unzip -Z1 "$FILE" 2>/dev/null |
+                grep -Fxq 'tawbah-video/package.json'; then
+                VALID+=("$FILE")
+              fi
+            done
+
+            echo "Valid Tawbah ZIP files: ${#VALID[@]}"
+
+            if [ "${#VALID[@]}" -eq 0 ]; then
+              echo "ERROR: No ZIP containing tawbah-video/package.json found."
+              echo "Upload the checkpoint2 ZIP to the repository root."
+              exit 1
+            fi
+
+            SELECTED=""
+
+            for FILE in "${VALID[@]}"; do
+              if [[ "$(basename "$FILE")" == *checkpoint2*25pct* ]]; then
+                SELECTED="$FILE"
+                break
+              fi
+            done
+
+            if [ -z "$SELECTED" ]; then
+              if [ "${#VALID[@]}" -eq 1 ]; then
+                SELECTED="${VALID[0]}"
+              else
+                echo "ERROR: Multiple Tawbah ZIP files found."
+                printf '%s\n' "${VALID[@]}"
+                exit 1
+              fi
+            fi
+
+            echo "Selected ZIP: $SELECTED"
+
+            TEMP="$RUNNER_TEMP/tawbah-extract"
+            mkdir -p "$TEMP"
+
+            unzip -o "$SELECTED" -d "$TEMP"
+
+            test -s "$TEMP/tawbah-video/package.json"
+
+            cp -a "$TEMP/tawbah-video" "$PROJECT"
+          fi
+
+          test -s "$PROJECT/package.json"
+          echo "Project extraction successful."
+
+      - name: Verify Project Assets
         working-directory: tawbah-video
+        shell: bash
         run: |
-          set -e
+          set -Eeuo pipefail
 
-          for f in \
-            package.json \
-            remotion.config.ts \
-            tsconfig.json \
-            src/index.ts \
-            src/Root.tsx \
-            src/Video.tsx \
-            src/fonts.ts \
-            src/data/scenes.ts \
-            src/data/captions.ts \
-            src/data/ayah.ts \
-            src/data/sfx.ts \
-            src/audioPlan.ts \
-            inputs/voiceover_alignment.json \
-            public/voiceover.mp3 \
-            public/music/ambient_islamic.mp3 \
+          FILES=(
+            package.json
+            remotion.config.ts
+            tsconfig.json
+            src/index.ts
+            src/Root.tsx
+            src/Video.tsx
+            src/fonts.ts
+            src/audioPlan.ts
+            src/data/scenes.ts
+            src/data/captions.ts
+            src/data/ayah.ts
+            src/data/sfx.ts
+            inputs/voiceover_alignment.json
+            public/voiceover.mp3
+            public/music/ambient_islamic.mp3
             public/fonts/HindSiliguri-Bold.ttf
+          )
+
+          for FILE in "${FILES[@]}"; do
+            if [ ! -s "$FILE" ]; then
+              echo "Missing required file: $FILE"
+              exit 1
+            fi
+          done
+
+          for FILE in \
+            heartbeat pop whoosh chime wind \
+            door_close footstep rise_light
           do
-            test -s "$f" || {
-              echo "Missing file: $f"
+            test -s "public/sfx/$FILE.mp3" || {
+              echo "Missing sound effect: $FILE.mp3"
               exit 1
             }
           done
 
-          for f in heartbeat pop whoosh chime wind door_close footstep rise_light; do
-            test -s "public/sfx/$f.mp3" || {
-              echo "Missing SFX: $f.mp3"
-              exit 1
-            }
-          done
-
-          echo "All project files verified"
+          echo "All assets verified."
 
       - name: Fix Font TypeScript Error
         working-directory: tawbah-video
@@ -80,20 +151,18 @@ jobs:
           old = "document.fonts.add(f)"
           new = "(document.fonts as unknown as { add: (font: FontFace) => void }).add(f)"
 
-          if old in s:
-              s = s.replace(old, new)
-              p.write_text(s)
-              print("Font TypeScript error fixed")
-          elif new in s:
-              print("Font TypeScript fix already exists")
+          if new in s:
+              print("Font fix already applied.")
+          elif old in s:
+              p.write_text(s.replace(old, new))
+              print("Font TypeScript fix applied.")
           else:
-              raise SystemExit("Cannot identify expected font code")
+              raise SystemExit("Unexpected fonts.ts code; stopping safely.")
           PY
 
       - name: Install Dependencies
         working-directory: tawbah-video
-        run: |
-          npm install --no-audit --no-fund
+        run: npm install --no-audit --no-fund
 
       - name: TypeScript Check
         working-directory: tawbah-video
@@ -108,24 +177,30 @@ jobs:
         run: |
           npx remotion compositions src/index.ts
 
-      - name: Create Output Folder
+      - name: Prepare Output
         working-directory: tawbah-video
         run: mkdir -p out
 
       - name: Render Full HD Video
         working-directory: tawbah-video
         run: |
-          npx remotion render src/index.ts Tawbah out/video.mp4 --codec=h264 --crf=18 --concurrency=2
+          npx remotion render \
+            src/index.ts \
+            Tawbah \
+            out/video.mp4 \
+            --codec=h264 \
+            --crf=18 \
+            --concurrency=2
 
       - name: Verify Final MP4
         working-directory: tawbah-video
         run: |
-          set -e
+          set -Eeuo pipefail
 
           test -s out/video.mp4
-
-          echo "VIDEO FILE VERIFIED"
           ls -lh out/video.mp4
+
+          echo "VIDEO RENDER SUCCESSFUL"
 
       - name: Upload Final Video
         uses: actions/upload-artifact@v4
